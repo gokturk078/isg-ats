@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { TaskAttachment, TaskStatus } from '@/types';
 import { generateTaskPdf } from '@/lib/utils/generate-task-pdf';
+import { taskAssigneeNames } from '@/lib/utils/task-assignees';
 import { formatFileSize, uploadTaskFile, type SelectedTaskFile } from '@/lib/uploads/task-files';
 
 async function sendNotification(taskId: string, type: string, rejectionReason?: string) {
@@ -85,8 +86,11 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             if (status === 'completed') updates.completed_at = new Date().toISOString();
             if (status === 'closed') updates.closed_at = new Date().toISOString();
 
-            const { error } = await supabase.from('tasks').update(updates).eq('id', id);
+            if (!task) throw new Error('Görev bulunamadı.');
+            const { data: updated, error } = await supabase.from('tasks')
+                .update(updates).eq('id', id).eq('status', task.status).select('id').maybeSingle();
             if (error) throw error;
+            if (!updated) throw new Error('Görev değişti. Güncel durumunu kontrol edin.');
 
             // Send notifications — must be awaited inside mutationFn
             if (status === 'closed') {
@@ -101,7 +105,10 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             toast.success('Görev durumu güncellendi');
             setConfirmAction(null);
         },
-        onError: () => toast.error('Durum güncellenemedi'),
+        onError: (error) => {
+            queryClient.invalidateQueries({ queryKey: ['task', id] });
+            toast.error(error instanceof Error ? error.message : 'Durum güncellenemedi');
+        },
     });
 
     const addComment = useMutation({
@@ -129,19 +136,20 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             return;
         }
         if (completionFiles.length === 0) {
-            toast.error('En az bir tamamlama fotoğrafı yükleyin');
+            toast.error('En az bir tamamlama fotoğrafı veya dosyası yükleyin');
             return;
         }
 
         setIsCompleting(true);
         try {
             let uploadFailed = false;
-            for (const item of completionFiles.filter((file) => file.status !== 'success')) {
+            const paths = completionFiles.flatMap((file) => file.uploadedPath ? [file.uploadedPath] : []);
+            for (const item of completionFiles.filter((file) => !file.uploadedPath)) {
                 setCompletionFiles((current) => current.map((file) => file.id === item.id
                     ? { ...file, status: 'uploading', progress: 0, error: undefined }
                     : file));
                 try {
-                    await uploadTaskFile({
+                    const { path } = await uploadTaskFile({
                         supabase,
                         item,
                         taskId: id,
@@ -151,8 +159,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                             ? { ...file, progress }
                             : file)),
                     });
+                    paths.push(path);
                     setCompletionFiles((current) => current.map((file) => file.id === item.id
-                        ? { ...file, status: 'success', progress: 100 }
+                        ? { ...file, status: 'success', progress: 100, uploadedPath: path }
                         : file));
                 } catch (uploadError) {
                     uploadFailed = true;
@@ -164,26 +173,19 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             }
 
             if (uploadFailed) {
-                toast.error('Tamamlama fotoğraflarından bazıları yüklenemedi. Hatalı dosyaları yeniden deneyin.');
+                toast.error('Tamamlama eklerinden bazıları yüklenemedi. Hatalı dosyaları yeniden deneyin.');
                 return;
             }
 
-            const { error } = await supabase.from('tasks').update({
-                status: 'completed',
-                completed_at: new Date().toISOString(),
-            }).eq('id', id);
-
-            if (error) throw error;
-
-            const { error: noteError } = await supabase.from('task_actions').insert({
-                task_id: id,
-                user_id: profile.id,
-                comment: `✅ Görev tamamlandı: ${completionNote.trim()}`,
-                is_system: false,
+            const { error } = await supabase.rpc('complete_task_with_evidence', {
+                p_task_id: id,
+                p_note: completionNote.trim(),
+                p_paths: paths,
             });
-            if (noteError) {
-                console.error('Tamamlama notu eklenemedi:', noteError);
-                toast.warning('Görev tamamlandı ancak tamamlama notu kaydedilemedi.');
+            if (error) {
+                toast.error(error.message);
+                await queryClient.invalidateQueries({ queryKey: ['task', id] });
+                return;
             }
 
             queryClient.invalidateQueries({ queryKey: ['task', id] });
@@ -274,7 +276,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
 
     const isAdmin = profile?.role === 'admin';
     const isInspector = profile?.role === 'inspector' && task.inspector_id === profile?.id;
-    const isResponsible = profile?.role === 'responsible' && task.responsible_id === profile?.id;
+    const isResponsible = profile?.role === 'responsible' && task.assignees.some(({ user_id }) => user_id === profile?.id);
     const canAct = isAdmin || isInspector || isResponsible;
     const overdue = task.due_date && isOverdue(task.due_date) && !['closed', 'completed', 'rejected'].includes(task.status);
 
@@ -317,7 +319,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <InfoRow icon={<MapPin className="h-4 w-4" />} label="Lokasyon" value={`${task.location?.name ?? '-'}${task.floor ? ' · Kat ' + task.floor : ''}`} />
                                 <InfoRow icon={<User className="h-4 w-4" />} label="Denetçi" value={task.inspector?.full_name ?? '-'} />
-                                <InfoRow icon={<User className="h-4 w-4" />} label="Görevli" value={task.responsible?.full_name ?? 'Atanmamış'} />
+                                <InfoRow icon={<User className="h-4 w-4" />} label="Görevliler" value={taskAssigneeNames(task) || 'Atanmamış'} />
                                 <InfoRow icon={<Calendar className="h-4 w-4" />} label="Oluşturulma" value={task.created_at ? formatDateTimeLong(task.created_at) : '-'} />
                                 <InfoRow icon={<Clock className="h-4 w-4" />} label="Son Tarih" value={task.due_date ? formatDateTimeLong(task.due_date) : '-'} highlight={!!overdue} />
                                 {task.category && (
@@ -517,7 +519,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
 
                             {canAct && task.status !== 'closed' && (
                                 <Button className="min-h-11 w-full" variant="outline" onClick={() => setMediaDialogOpen(true)}>
-                                    <Paperclip className="mr-2 h-4 w-4" /> Fotoğraf / Dosya Ekle
+                                    <Paperclip className="mr-2 h-4 w-4" /> {isAdmin || isInspector ? 'Fotoğraf / Dosya Ekle' : 'Dosya Ekle'}
                                 </Button>
                             )}
 
@@ -565,16 +567,15 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                             <CheckCircle className="h-5 w-5 text-green-600" /> Görevi Tamamla
                         </DialogTitle>
                         <DialogDescription>
-                            Görevi tamamlamak için tamamlama fotoğrafı ve notunuzu ekleyin.
+                            Görevi tamamlamak için notunuzu ve en az bir fotoğraf veya dosya ekleyin.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4">
                         <div className="space-y-2">
-                            <Label>Tamamlama Fotoğrafı *</Label>
+                            <Label>Tamamlama Fotoğrafı veya Dosyası *</Label>
                             <TaskFilePicker
                                 files={completionFiles}
                                 onChange={setCompletionFiles}
-                                allowAttachments={false}
                                 disabled={isCompleting}
                             />
                         </div>
@@ -584,6 +585,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
                             <Label>Tamamlama Notu *</Label>
                             <Textarea
                                 placeholder="Yapılan işlemi açıklayınız..."
+                                maxLength={2000}
                                 value={completionNote}
                                 onChange={(e) => setCompletionNote(e.target.value)}
                                 rows={3}
@@ -613,9 +615,9 @@ export default function TaskDetailPage({ params }: { params: Promise<{ id: strin
             }}>
                 <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>Fotoğraf veya dosya ekle</DialogTitle>
+                        <DialogTitle>{isAdmin || isInspector ? 'Fotoğraf veya dosya ekle' : 'Dosya ekle'}</DialogTitle>
                         <DialogDescription>
-                            Fotoğraflar görev kanıtlarında görünür; PDF, Word ve Excel dosyaları güvenli ek olarak saklanır.
+                            PDF, Word ve Excel dosyalarına göreve erişimi olan kullanıcılar ulaşabilir.
                         </DialogDescription>
                     </DialogHeader>
                     <TaskFilePicker

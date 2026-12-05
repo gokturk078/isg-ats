@@ -1,3 +1,4 @@
+import { taskAssigneeNames } from '@/lib/utils/task-assignees';
 import { sendEmail } from './mailer';
 import { createServiceClient } from '@/lib/supabase/server';
 import type { Task, Profile } from '@/types';
@@ -208,7 +209,7 @@ export async function sendTaskCompleted(task: Task, inspector: Profile) {
           </tr>
           <tr>
             <td style="color:#64748b;font-size:13px;">Tamamlayan</td>
-            <td style="color:#1e293b;">${task.responsible?.full_name || '-'}</td>
+            <td style="color:#1e293b;">${taskAssigneeNames(task) || '-'}</td>
           </tr>
           <tr>
             <td style="color:#64748b;font-size:13px;">Tamamlanma</td>

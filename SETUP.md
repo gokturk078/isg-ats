@@ -21,6 +21,9 @@
 11. `011_storage.sql` — Storage bucket'ları ve politikaları
 12. `012_realtime.sql` — Realtime subscription'ları
 13. `013_statistics_views.sql` — Dashboard istatistik view'ları
+14. `014_rls_fix_profiles.sql` — Profil erişim kuralları
+15. `015_user_storage_stability.sql` — Kullanıcı ve dosya yükleme düzenlemeleri
+16. `016_task_assignees_and_evidence.sql` — Çoklu görevli ve belgeyle tamamlama. Mevcut görev ve atamalar korunur. Bu migration'ı yeni uygulama sürümünü canlıya almadan önce çalıştırın.
 
 ## 3. Database Types Generate Et
 

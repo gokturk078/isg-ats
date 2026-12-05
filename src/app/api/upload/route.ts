@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
 
         const { data: task, error: taskError } = await supabase
             .from('tasks')
-            .select('id, inspector_id, responsible_id, status')
+            .select('id, inspector_id, status, assignees:task_assignees(user_id)')
             .eq('id', taskId)
             .maybeSingle();
         if (taskError || !task) {
@@ -65,9 +65,10 @@ export async function POST(request: NextRequest) {
             .maybeSingle();
         const isAdmin = profile?.is_active && profile.role === 'admin';
         const isTaskInspector = profile?.is_active && task.inspector_id === user.id;
-        const isTaskResponsible = profile?.is_active && task.responsible_id === user.id;
+        const isTaskResponsible = profile?.is_active && profile.role === 'responsible'
+            && task.assignees.some(({ user_id }) => user_id === user.id);
         const permitted = kind === 'photo'
-            ? isAdmin || isTaskInspector
+            ? isAdmin || (photoType === 'after' ? isTaskResponsible : isTaskInspector)
             : isAdmin || isTaskInspector || isTaskResponsible;
         if (!permitted) {
             return NextResponse.json({ error: 'Bu göreve seçilen dosya türünü ekleme yetkiniz yok.' }, { status: 403 });

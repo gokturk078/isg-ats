@@ -16,7 +16,7 @@ export function useTask(id: string) {
                     `
           *,
           inspector:profiles!tasks_inspector_id_fkey(*),
-          responsible:profiles!tasks_responsible_id_fkey(*),
+          assignees:task_assignees(user_id, profile:profiles!task_assignees_user_id_fkey(id, full_name, email, role, is_active, title)),
           location:locations!tasks_location_id_fkey(*),
           category:task_categories!tasks_category_id_fkey(*),
           photos:task_photos(*),

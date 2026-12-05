@@ -22,7 +22,8 @@ export async function DELETE(
 
         const countQueries = await Promise.all([
             serviceClient.from('tasks').select('id', { count: 'exact', head: true }).eq('inspector_id', id),
-            serviceClient.from('tasks').select('id', { count: 'exact', head: true }).eq('responsible_id', id),
+            serviceClient.from('task_assignees').select('task_id', { count: 'exact', head: true }).eq('user_id', id),
+            serviceClient.from('task_assignees').select('task_id', { count: 'exact', head: true }).eq('assigned_by', id),
             serviceClient.from('task_actions').select('id', { count: 'exact', head: true }).eq('user_id', id),
             serviceClient.from('task_photos').select('id', { count: 'exact', head: true }).eq('uploaded_by', id),
             serviceClient.from('task_attachments').select('id', { count: 'exact', head: true }).eq('uploaded_by', id),

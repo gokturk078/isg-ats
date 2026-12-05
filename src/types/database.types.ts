@@ -260,6 +260,55 @@ export type Database = {
           },
         ]
       }
+      task_assignees: {
+        Row: {
+          id: string
+          task_id: string
+          user_id: string
+          assigned_by: string | null
+          is_primary: boolean | null
+          assigned_at: string | null
+        }
+        Insert: {
+          id?: string
+          task_id: string
+          user_id: string
+          assigned_by?: string | null
+          is_primary?: boolean | null
+          assigned_at?: string | null
+        }
+        Update: {
+          id?: string
+          task_id?: string
+          user_id?: string
+          assigned_by?: string | null
+          is_primary?: boolean | null
+          assigned_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_assignees_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_assignees_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_assignees_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       task_attachments: {
         Row: {
           created_at: string | null
@@ -564,6 +613,14 @@ export type Database = {
       }
     }
     Functions: {
+      complete_task_with_evidence: {
+        Args: { p_task_id: string; p_note: string; p_paths: string[] }
+        Returns: undefined
+      }
+      save_task_with_assignees: {
+        Args: { p_task_id: string | null; p_task: Json; p_assignee_ids: string[] | null }
+        Returns: { task_id: string; added_assignee_ids: string[] }[]
+      }
       get_my_role: {
         Args: never
         Returns: Database["public"]["Enums"]["user_role"]

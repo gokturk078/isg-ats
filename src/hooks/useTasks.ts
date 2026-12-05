@@ -50,9 +50,10 @@ export function useTasks(options: UseTasksOptions = {}) {
                     `
           *,
           inspector:profiles!tasks_inspector_id_fkey(id, full_name, email, role),
-          responsible:profiles!tasks_responsible_id_fkey(id, full_name, email, role),
+          assignees:task_assignees(user_id, profile:profiles!task_assignees_user_id_fkey(id, full_name, email, role, is_active, title)),
           location:locations!tasks_location_id_fkey(id, name, code),
           category:task_categories!tasks_category_id_fkey(id, name, color, icon)
+          ${responsibleId ? ', filtered_assignee:task_assignees!inner(user_id)' : ''}
         `,
                     { count: 'exact' }
                 );
@@ -82,7 +83,7 @@ export function useTasks(options: UseTasksOptions = {}) {
             }
 
             if (responsibleId) {
-                query = query.eq('responsible_id', responsibleId);
+                query = query.eq('filtered_assignee.user_id', responsibleId);
             }
 
             if (search) {

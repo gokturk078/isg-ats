@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { TaskAssigneePicker } from '@/components/tasks/TaskAssigneePicker';
 import { TaskFilePicker } from '@/components/tasks/TaskFilePicker';
 import {
     Select,
@@ -48,7 +49,7 @@ export default function NewTaskPage() {
     const { register, handleSubmit, setValue, watch, trigger, formState: { errors } } = useForm<TaskCreateInput>({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         resolver: zodResolver(taskCreateSchema) as any,
-        defaultValues: { detection_method: 'Saha Gözlem' },
+        defaultValues: { detection_method: 'Saha Gözlem', assignee_ids: [] },
     });
 
     const { data: locations } = useQuery<Location[]>({
@@ -70,7 +71,7 @@ export default function NewTaskPage() {
     const { data: responsibles } = useQuery<Profile[]>({
         queryKey: ['responsibles'],
         queryFn: async () => {
-            const { data } = await supabase.from('profiles').select('*').eq('is_active', true).in('role', ['responsible', 'admin']);
+            const { data } = await supabase.from('profiles').select('*').eq('is_active', true).in('role', ['responsible', 'admin']).order('full_name');
             return (data as Profile[]) ?? [];
         },
     });
@@ -86,25 +87,23 @@ export default function NewTaskPage() {
 
         try {
             const { data: task, error: taskError } = await supabase
-                .from('tasks')
-                .insert({
-                    title: data.title,
-                    inspector_id: profile.id,
-                    location_id: data.location_id,
-                    category_id: data.category_id,
-                    floor: data.floor || null,
-                    exact_location: data.exact_location || null,
-                    work_type: data.work_type || null,
-                    detection_method: data.detection_method ?? 'Saha Gözlem',
-                    description: data.description,
-                    severity: data.severity,
-                    action_required: data.action_required || null,
-                    responsible_id: data.responsible_id || null,
-                    due_date: data.due_date || null,
-                    serial_number: '',
-                    status: data.responsible_id ? 'open' : 'unassigned',
+                .rpc('save_task_with_assignees', {
+                    p_task_id: null,
+                    p_assignee_ids: data.assignee_ids ?? [],
+                    p_task: {
+                        title: data.title,
+                        location_id: data.location_id,
+                        category_id: data.category_id,
+                        floor: data.floor || null,
+                        exact_location: data.exact_location || null,
+                        work_type: data.work_type || null,
+                        detection_method: data.detection_method ?? 'Saha Gözlem',
+                        description: data.description,
+                        severity: data.severity,
+                        action_required: data.action_required || null,
+                        due_date: data.due_date || null,
+                    },
                 })
-                .select('id')
                 .single();
 
             if (taskError) throw taskError;
@@ -118,7 +117,7 @@ export default function NewTaskPage() {
                     await uploadTaskFile({
                         supabase,
                         item,
-                        taskId: task.id,
+                        taskId: task.task_id,
                         userId: profile.id,
                         photoType: 'before',
                         onProgress: (progress) => setFiles((current) => current.map((file) => file.id === item.id
@@ -140,12 +139,12 @@ export default function NewTaskPage() {
             await queryClient.invalidateQueries({ queryKey: ['tasks'] });
 
             // Send notification to assigned responsible — MUST complete before navigation
-            if (data.responsible_id) {
+            if (task.added_assignee_ids.length) {
                 try {
                     const res = await fetch('/api/notify', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ taskId: task.id, type: 'task_assigned' }),
+                        body: JSON.stringify({ taskId: task.task_id, type: 'task_assigned', assigneeIds: task.added_assignee_ids }),
                     });
                     if (!res.ok) throw new Error('Bildirim servisi hatası');
                 } catch (e) {
@@ -163,7 +162,7 @@ export default function NewTaskPage() {
                 toast.success('Görev ve dosyalar başarıyla oluşturuldu.');
             }
 
-            router.push(`/tasks/${task.id}`);
+            router.push(`/tasks/${task.task_id}`);
         } catch (error) {
             console.error('Görev oluşturulamadı:', error);
             toast.error('Görev oluşturulurken hata oluştu');
@@ -388,19 +387,12 @@ export default function NewTaskPage() {
                                 />
                             </div>
 
-                            <div className="space-y-2">
-                                <Label>Görevli Ata</Label>
-                                <Select onValueChange={(v) => setValue('responsible_id', v, { shouldValidate: true })}>
-                                    <SelectTrigger><SelectValue placeholder="Görevli seçiniz (isteğe bağlı)" /></SelectTrigger>
-                                    <SelectContent>
-                                        {responsibles?.map((user) => (
-                                            <SelectItem key={user.id} value={user.id}>
-                                                {user.full_name} ({user.title ?? user.role})
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                            <TaskAssigneePicker
+                                options={responsibles ?? []}
+                                selectedIds={watch('assignee_ids') ?? []}
+                                onChange={(ids) => setValue('assignee_ids', ids, { shouldValidate: true })}
+                                disabled={isSubmitting}
+                            />
                         </CardContent>
                     </Card>
                 )}

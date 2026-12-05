@@ -114,7 +114,7 @@ export function TaskFilePicker({
                             {item.status === 'uploading' ? (
                                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
                             ) : item.status === 'error' ? (
-                                <Button type="button" variant="ghost" size="icon" onClick={() => retry(item.id)} aria-label="Yüklemeyi yeniden dene">
+                                <Button type="button" variant="ghost" size="icon" onClick={() => retry(item.id)} disabled={disabled} aria-label="Yüklemeyi yeniden dene">
                                     <RotateCcw className="h-4 w-4" />
                                 </Button>
                             ) : (

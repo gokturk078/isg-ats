@@ -18,7 +18,7 @@ export const taskCreateSchema = z.object({
         .min(1, 'Önem derecesi 1-5 arası olmalıdır')
         .max(5, 'Önem derecesi 1-5 arası olmalıdır'),
     action_required: z.string().optional(),
-    responsible_id: z.string().uuid('Geçerli bir görevli seçiniz').optional(),
+    assignee_ids: z.array(z.string().uuid('Geçerli bir görevli seçiniz')).optional(),
     due_date: z.string().optional(),
 });
 
@@ -32,7 +32,7 @@ export const taskUpdateSchema = z.object({
     description: z.string().min(10).max(2000).optional(),
     severity: z.number().int().min(1).max(5).optional(),
     action_required: z.string().optional(),
-    responsible_id: z.string().uuid().nullable().optional(),
+    assignee_ids: z.array(z.string().uuid()).optional(),
     status: z
         .enum([
             'unassigned',

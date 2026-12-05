@@ -1,5 +1,6 @@
 'use client';
 
+import { taskAssigneeNames } from '@/lib/utils/task-assignees';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTasks } from '@/hooks/useTasks';
@@ -285,7 +286,7 @@ export default function TasksPage() {
                                             <TableHead>Denetçi</TableHead>
                                             <TableHead>Önem</TableHead>
                                             <TableHead>Durum</TableHead>
-                                            <TableHead>Görevli</TableHead>
+                                            <TableHead>Görevliler</TableHead>
                                             <TableHead>Son Tarih</TableHead>
                                             <TableHead className="text-right">İşlem</TableHead>
                                         </TableRow>
@@ -311,7 +312,7 @@ export default function TasksPage() {
                                                 <TableCell>
                                                     <TaskStatusBadge status={task.status} />
                                                 </TableCell>
-                                                <TableCell className="text-sm">{task.responsible?.full_name ?? '-'}</TableCell>
+                                                <TableCell className="text-sm">{taskAssigneeNames(task) || '-'}</TableCell>
                                                 <TableCell>
                                                     {task.due_date ? (
                                                         <span className={`text-sm ${isOverdue(task.due_date) && !['closed', 'completed', 'rejected'].includes(task.status) ? 'text-destructive font-semibold' : ''}`}>

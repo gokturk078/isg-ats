@@ -2,6 +2,7 @@
 
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { TaskAssigneePicker } from '@/components/tasks/TaskAssigneePicker';
 import { useTask } from '@/hooks/useTask';
 import { useProfile } from '@/hooks/useProfile';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,7 +42,7 @@ export default function TaskEditPage({ params }: { params: Promise<{ id: string 
     const [severity, setSeverity] = useState<string | null>(null);
     const [locationId, setLocationId] = useState<string | null>(null);
     const [categoryId, setCategoryId] = useState<string | null>(null);
-    const [responsibleId, setResponsibleId] = useState<string | null>(null);
+    const [assigneeIds, setAssigneeIds] = useState<string[] | null>(null);
     const [dueDate, setDueDate] = useState<string | null>(null);
     const [floor, setFloor] = useState<string | null>(null);
     const [exactLocation, setExactLocation] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export default function TaskEditPage({ params }: { params: Promise<{ id: string 
     const { data: responsibles } = useQuery<Profile[]>({
         queryKey: ['responsibles'],
         queryFn: async () => {
-            const { data } = await supabase.from('profiles').select('*').eq('is_active', true).in('role', ['responsible', 'admin']);
+            const { data } = await supabase.from('profiles').select('*').eq('is_active', true).in('role', ['responsible', 'admin']).order('full_name');
             return (data as Profile[]) ?? [];
         },
     });
@@ -81,7 +82,13 @@ export default function TaskEditPage({ params }: { params: Promise<{ id: string 
     const currentSeverity = severity ?? String(task.severity);
     const currentLocationId = locationId ?? task.location_id ?? '';
     const currentCategoryId = categoryId ?? task.category_id ?? '';
-    const currentResponsibleId = responsibleId ?? task.responsible_id ?? '';
+    const currentAssigneeIds = assigneeIds ?? task.assignees.map(({ user_id }) => user_id);
+    const assigneeOptions = [...(responsibles ?? [])];
+    for (const { profile: assignee } of task.assignees) {
+        if (assignee && !assigneeOptions.some(({ id }) => id === assignee.id)) {
+            assigneeOptions.push({ ...assignee, is_active: false });
+        }
+    }
     const currentDueDate = dueDate ?? (task.due_date ? task.due_date.split('T')[0] : '');
     const currentFloor = floor ?? task.floor ?? '';
     const currentExactLocation = exactLocation ?? task.exact_location ?? '';
@@ -94,37 +101,36 @@ export default function TaskEditPage({ params }: { params: Promise<{ id: string 
 
         setIsSaving(true);
         try {
-            const updates: Record<string, unknown> = {
+            const updates = {
                 title: currentTitle.trim() || null,
                 description: currentDescription.trim(),
                 action_required: currentActionRequired.trim() || null,
                 severity: Number(currentSeverity),
                 location_id: currentLocationId || null,
                 category_id: currentCategoryId || null,
-                responsible_id: currentResponsibleId || null,
                 due_date: currentDueDate || null,
                 floor: currentFloor.trim() || null,
                 exact_location: currentExactLocation.trim() || null,
             };
 
-            // If responsible changed and new one assigned, set status to open
-            if (currentResponsibleId && !task.responsible_id && task.status === 'unassigned') {
-                updates.status = 'open';
-            }
-
-            const { error } = await supabase.from('tasks').update(updates).eq('id', id);
+            const { data: savedTask, error } = await supabase.rpc('save_task_with_assignees', {
+                p_task_id: id,
+                p_task: updates,
+                p_assignee_ids: assigneeIds,
+            }).single();
             if (error) throw error;
 
-            // Send notification if responsible just assigned
-            if (currentResponsibleId && currentResponsibleId !== task.responsible_id) {
+            if (savedTask.added_assignee_ids.length) {
                 try {
-                    await fetch('/api/notify', {
+                    const response = await fetch('/api/notify', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ taskId: id, type: 'task_assigned' }),
+                        body: JSON.stringify({ taskId: id, type: 'task_assigned', assigneeIds: savedTask.added_assignee_ids }),
                     });
+                    if (!response.ok) throw new Error('Bildirim servisi hatası');
                 } catch (e) {
                     console.error('Bildirim gönderilemedi:', e);
+                    toast.warning('Görev güncellendi ancak atama bildirimi gönderilemedi.');
                 }
             }
 
@@ -142,7 +148,7 @@ export default function TaskEditPage({ params }: { params: Promise<{ id: string 
 
     const isAdmin = profile?.role === 'admin';
     const isInspector = profile?.role === 'inspector' && task.inspector_id === profile?.id;
-    if (!isAdmin && !isInspector) {
+    if ((!isAdmin && !isInspector) || task.status === 'closed') {
         return <div className="text-center py-12 text-muted-foreground">Bu görevi düzenleme yetkiniz yok.</div>;
     }
 
@@ -238,18 +244,12 @@ export default function TaskEditPage({ params }: { params: Promise<{ id: string 
                             </Select>
                         </div>
 
-                        {/* Görevli */}
-                        <div className="space-y-2">
-                            <Label>Görevli</Label>
-                            <Select value={currentResponsibleId} onValueChange={(v) => setResponsibleId(v)}>
-                                <SelectTrigger><SelectValue placeholder="Seçiniz" /></SelectTrigger>
-                                <SelectContent>
-                                    {responsibles?.map((user) => (
-                                        <SelectItem key={user.id} value={user.id}>{user.full_name}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
+                        <TaskAssigneePicker
+                            options={assigneeOptions}
+                            selectedIds={currentAssigneeIds}
+                            onChange={setAssigneeIds}
+                            disabled={isSaving}
+                        />
 
                         {/* Son Tarih */}
                         <div className="space-y-2">

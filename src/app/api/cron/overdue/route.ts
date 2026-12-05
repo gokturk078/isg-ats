@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/server';
 import { sendOverdueWarning } from '@/lib/email/send';
-import type { Task, Profile } from '@/types';
+import type { Task } from '@/types';
 
 export async function GET(request: NextRequest) {
     // ZORUNLU DÜZELTME 4: Cron secret kontrolü
@@ -18,14 +18,13 @@ export async function GET(request: NextRequest) {
             .from('tasks')
             .select(`
         *,
-        responsible:profiles!tasks_responsible_id_fkey(*),
+        assignees:task_assignees!inner(user_id, profile:profiles!task_assignees_user_id_fkey(*)),
         inspector:profiles!tasks_inspector_id_fkey(*),
         location:locations!tasks_location_id_fkey(*),
         category:task_categories!tasks_category_id_fkey(*)
       `)
             .lt('due_date', new Date().toISOString())
-            .not('status', 'in', '("closed","completed","rejected")')
-            .not('responsible_id', 'is', null);
+            .not('status', 'in', '("closed","completed","rejected")');
 
         if (error) {
             console.error('Gecikmiş görev sorgusu hatası:', error.message);
@@ -34,8 +33,9 @@ export async function GET(request: NextRequest) {
 
         let sentCount = 0;
         for (const task of (overdueTasks as unknown as Task[]) ?? []) {
-            if (task.responsible) {
-                await sendOverdueWarning(task, task.responsible as Profile);
+            for (const { profile } of task.assignees) {
+                if (!profile?.is_active || !['admin', 'responsible'].includes(profile.role)) continue;
+                await sendOverdueWarning(task, profile);
                 sentCount++;
             }
         }

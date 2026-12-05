@@ -1,3 +1,4 @@
+import { taskAssigneeNames } from '@/lib/utils/task-assignees';
 import jsPDF from 'jspdf';
 import type { Task } from '@/types';
 import { SEVERITY_CONFIG, STATUS_CONFIG } from '@/types';
@@ -92,7 +93,7 @@ export async function generateTaskPdf(task: Task): Promise<void> {
         ['Lokasyon', safeText(`${task.location?.name ?? '-'}${task.floor ? ' - Kat ' + task.floor : ''}`)],
         ['Kategori', safeText(task.category?.name ?? '-')],
         ['Denetci', safeText(task.inspector?.full_name ?? '-')],
-        ['Gorevli', safeText(task.responsible?.full_name ?? 'Atanmamis')],
+        ['Gorevliler', safeText(taskAssigneeNames(task) || 'Atanmamis')],
         ['Olusturulma', task.created_at ? formatDate(task.created_at) : '-'],
         ['Son Tarih', task.due_date ? formatDateShort(task.due_date) : '-'],
     ];

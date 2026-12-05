@@ -12,6 +12,7 @@ export interface SelectedTaskFile {
     file: File;
     kind: TaskFileKind;
     previewUrl?: string;
+    uploadedPath?: string;
     status: TaskFileStatus;
     progress: number;
     error?: string;

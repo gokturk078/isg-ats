@@ -7,6 +7,7 @@ const notifySchema = z.object({
     taskId: z.string().uuid(),
     type: z.enum(['task_assigned', 'task_completed', 'task_closed', 'task_created', 'task_rejected']),
     rejectionReason: z.string().trim().max(2000).optional(),
+    assigneeIds: z.array(z.string().uuid()).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
 
         const [{ data: profile }, { data: task, error: taskError }] = await Promise.all([
             supabase.from('profiles').select('full_name, role, is_active').eq('id', user.id).maybeSingle(),
-            supabase.from('tasks').select('id, inspector_id, responsible_id').eq('id', parsed.data.taskId).maybeSingle(),
+            supabase.from('tasks').select('id, inspector_id, assignees:task_assignees(user_id)').eq('id', parsed.data.taskId).maybeSingle(),
         ]);
 
         if (!profile?.is_active) {
@@ -36,7 +37,8 @@ export async function POST(request: NextRequest) {
 
         const isAdmin = profile.role === 'admin';
         const isTaskInspector = task.inspector_id === user.id;
-        const isTaskResponsible = task.responsible_id === user.id;
+        const isTaskResponsible = profile.role === 'responsible'
+            && task.assignees.some(({ user_id }) => user_id === user.id);
         const authorized = {
             task_assigned: isAdmin || isTaskInspector,
             task_created: isAdmin || isTaskInspector,
@@ -54,6 +56,7 @@ export async function POST(request: NextRequest) {
             type: parsed.data.type,
             actorName: profile.full_name,
             rejectionReason: parsed.data.rejectionReason,
+            assigneeIds: parsed.data.assigneeIds,
         });
 
         return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });

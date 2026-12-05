@@ -54,7 +54,6 @@ export interface Task {
     serial_number: string;
     title?: string;
     inspector_id: string;
-    responsible_id?: string;
     location_id?: string;
     category_id?: string;
     floor?: string;
@@ -75,7 +74,7 @@ export interface Task {
     is_recurring: boolean;
     qr_location_id?: string;
     inspector?: Profile;
-    responsible?: Profile;
+    assignees: { user_id: string; profile: Profile | null }[];
     location?: Location;
     category?: TaskCategory;
     photos?: TaskPhoto[];

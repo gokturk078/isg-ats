@@ -27,8 +27,8 @@ Inspectors create and follow findings, responsible users act on assigned work, a
 ## What I Built
 
 - Role-aware workflows for administrators, inspectors, and responsible users
-- Safety action creation, assignment, deadlines, severity, and status transitions
-- Evidence upload and attachment handling through Supabase Storage
+- Safety action creation, assignment to one or more responsible users, deadlines, severity, and shared status transitions
+- Photo and document evidence through Supabase Storage, including document-only completion with a note
 - Action history and review-oriented task detail views
 - In-app notifications with Supabase Realtime updates
 - Email notification delivery and delivery logging
@@ -53,7 +53,7 @@ flowchart TB
 
 ## Database and Access Model
 
-The repository includes 15 ordered SQL migrations covering core enums, locations, task categories, profiles, tasks, evidence, attachments, action history, notifications, email logs, Row Level Security, Storage policies, Realtime configuration, reporting views, and later access/stability fixes.
+The repository includes 16 ordered SQL migrations covering core enums, locations, task categories, profiles, tasks, evidence, attachments, action history, notifications, email logs, Row Level Security, Storage policies, Realtime configuration, reporting views, access fixes, and multiple assignees.
 
 RLS policies scope records by authenticated identity and role. Administrators can access the full operational view, inspectors work with findings they created, and responsible users work with their assignments. Storage and notification records follow the same authenticated workflow boundary.
 

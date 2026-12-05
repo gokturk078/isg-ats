@@ -18,6 +18,7 @@ interface NotifyOptions {
     type: NotificationType;
     actorName?: string;
     rejectionReason?: string;
+    assigneeIds?: string[];
 }
 
 interface TaskData {
@@ -28,9 +29,8 @@ interface TaskData {
     severity: number;
     status: string;
     inspector_id: string;
-    responsible_id?: string;
     inspector?: { full_name: string; email: string } | null;
-    responsible?: { full_name: string; email: string } | null;
+    assignees: { id: string; full_name: string; email: string }[];
     location?: { name: string } | null;
     category?: { name: string } | null;
 }
@@ -53,7 +53,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 export async function createTaskNotification(options: NotifyOptions) {
-    const { taskId, type, actorName, rejectionReason } = options;
+    const { taskId, type, actorName, rejectionReason, assigneeIds } = options;
 
     try {
         const supabase = await createServiceClient();
@@ -63,9 +63,9 @@ export async function createTaskNotification(options: NotifyOptions) {
             .from('tasks')
             .select(`
                 id, serial_number, title, description, severity, status,
-                inspector_id, responsible_id, location_id, category_id,
+                inspector_id, location_id, category_id,
                 inspector:profiles!tasks_inspector_id_fkey(full_name, email),
-                responsible:profiles!tasks_responsible_id_fkey(full_name, email)
+                assignees:task_assignees(profile:profiles!task_assignees_user_id_fkey(id, full_name, email, is_active, role))
             `)
             .eq('id', taskId)
             .single();
@@ -97,7 +97,11 @@ export async function createTaskNotification(options: NotifyOptions) {
             ...task,
             title: task.title ?? undefined,
             status: task.status ?? 'unassigned',
-            responsible_id: task.responsible_id ?? undefined,
+            assignees: task.assignees.flatMap(({ profile }) => {
+                if (!profile?.is_active || !['admin', 'responsible'].includes(profile.role)) return [];
+                if (type === 'task_assigned' && assigneeIds && !assigneeIds.includes(profile.id)) return [];
+                return [profile];
+            }),
             location: locationName ? { name: locationName } : null,
             category: categoryName ? { name: categoryName } : null,
         };
@@ -190,11 +194,11 @@ function getNotificationConfig(
 
     switch (type) {
         case 'task_assigned':
-            if (task.responsible_id && task.responsible) {
+            for (const assignee of task.assignees) {
                 notifications.push({
-                    userId: task.responsible_id,
-                    email: task.responsible.email,
-                    recipientName: task.responsible.full_name,
+                    userId: assignee.id,
+                    email: assignee.email,
+                    recipientName: assignee.full_name,
                     title: 'Yeni Görev Atandı',
                     message: `"${task.description.substring(0, 100)}${task.description.length > 100 ? '...' : ''}" görevi size atandı. Önem: ${SEVERITY_LABELS[task.severity] ?? task.severity}`,
                 });
@@ -216,16 +220,16 @@ function getNotificationConfig(
 
         case 'task_closed':
             // Notify responsible + inspector
-            if (task.responsible_id && task.responsible) {
+            for (const assignee of task.assignees) {
                 notifications.push({
-                    userId: task.responsible_id,
-                    email: task.responsible.email,
-                    recipientName: task.responsible.full_name,
+                    userId: assignee.id,
+                    email: assignee.email,
+                    recipientName: assignee.full_name,
                     title: 'Görev Kapatıldı',
                     message: `#${task.serial_number} numaralı görev başarıyla kapatıldı.${rejectionReason ? ' Not: ' + rejectionReason : ''} ✅`,
                 });
             }
-            if (task.inspector) {
+            if (task.inspector && !task.assignees.some(({ id }) => id === task.inspector_id)) {
                 notifications.push({
                     userId: task.inspector_id,
                     email: task.inspector.email,
@@ -238,12 +242,12 @@ function getNotificationConfig(
 
         case 'task_rejected':
             // Notify responsible about rejection
-            if (task.responsible_id && task.responsible) {
+            for (const assignee of task.assignees) {
                 const taskLabel = task.title || task.description.substring(0, 80);
                 notifications.push({
-                    userId: task.responsible_id,
-                    email: task.responsible.email,
-                    recipientName: task.responsible.full_name,
+                    userId: assignee.id,
+                    email: assignee.email,
+                    recipientName: assignee.full_name,
                     title: 'Görev Reddedildi',
                     message: `#${task.serial_number} "${taskLabel}" görevi reddedildi.${rejectionReason ? ' Neden: ' + rejectionReason : ''} Lütfen düzelterek tekrar gönderin.`,
                 });

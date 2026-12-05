@@ -1,3 +1,4 @@
+import { taskAssigneeNames } from '@/lib/utils/task-assignees';
 import Papa from 'papaparse';
 import type { Task } from '@/types';
 import { SEVERITY_CONFIG, STATUS_CONFIG } from '@/types';
@@ -13,7 +14,7 @@ interface ExportTask {
     'Önem Derecesi': string;
     'Durum': string;
     'Denetçi': string;
-    'Görevli': string;
+    'Görevliler': string;
     'Son Tarih': string;
     'Oluşturma Tarihi': string;
     'Tamamlanma Tarihi': string;
@@ -31,7 +32,7 @@ function transformTasksForExport(tasks: Task[]): ExportTask[] {
         'Önem Derecesi': SEVERITY_CONFIG[task.severity]?.label ?? '-',
         'Durum': STATUS_CONFIG[task.status]?.label ?? task.status,
         'Denetçi': task.inspector?.full_name ?? '-',
-        'Görevli': task.responsible?.full_name ?? '-',
+        'Görevliler': taskAssigneeNames(task) || '-',
         'Son Tarih': task.due_date
             ? new Date(task.due_date).toLocaleDateString('tr-TR')
             : '-',
